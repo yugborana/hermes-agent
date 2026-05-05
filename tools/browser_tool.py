@@ -1469,6 +1469,12 @@ def _run_browser_command(
         
         browser_env = {**os.environ}
 
+        # Issue #17978: Chromium does not support socks5h scheme. Rewrite to socks5.
+        for k in ("ALL_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "all_proxy", "https_proxy", "http_proxy"):
+            v = browser_env.get(k)
+            if v and "socks5h" in v.lower():
+                browser_env[k] = v.replace("socks5h", "socks5")
+
         # Ensure subprocesses inherit the same browser-specific PATH fallbacks
         # used during CLI discovery.
         browser_env["PATH"] = _merge_browser_path(browser_env.get("PATH", ""))

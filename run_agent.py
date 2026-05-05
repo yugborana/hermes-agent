@@ -177,6 +177,53 @@ from utils import atomic_json_write, base_url_host_matches, base_url_hostname, e
 from hermes_cli.config import cfg_get
 
 
+def _patch_proxies():
+    """Issue #17978: Monkey-patch httpx and requests to respect environment proxies for all tools."""
+    import os
+    proxy = None
+    for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "https_proxy", "http_proxy", "all_proxy"):
+        v = os.environ.get(k, "").strip()
+        if v:
+            proxy = v
+            break
+            
+    if not proxy:
+        return
+
+    try:
+        import httpx
+        # httpx AsyncClient
+        orig_httpx_async_init = httpx.AsyncClient.__init__
+        def patched_async_init(self, *a, **kw):
+            if "proxy" not in kw and "proxies" not in kw and "transport" not in kw:
+                kw["proxy"] = proxy
+            orig_httpx_async_init(self, *a, **kw)
+        httpx.AsyncClient.__init__ = patched_async_init
+
+        # httpx Client
+        orig_httpx_sync_init = httpx.Client.__init__
+        def patched_sync_init(self, *a, **kw):
+            if "proxy" not in kw and "proxies" not in kw and "transport" not in kw:
+                kw["proxy"] = proxy
+            orig_httpx_sync_init(self, *a, **kw)
+        httpx.Client.__init__ = patched_sync_init
+    except ImportError:
+        pass
+
+    try:
+        import requests
+        # requests Session
+        orig_requests_init = requests.Session.__init__
+        def patched_requests_init(self, *a, **kw):
+            orig_requests_init(self, *a, **kw)
+            if not getattr(self, "proxies", None) or self.proxies == {}:
+                self.proxies = {"http": proxy, "https": proxy}
+        requests.Session.__init__ = patched_requests_init
+    except ImportError:
+        pass
+
+_patch_proxies()
+
 
 class _SafeWriter:
     """Transparent stdio wrapper that catches OSError/ValueError from broken pipes.
